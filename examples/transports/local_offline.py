@@ -2,9 +2,20 @@
 Run: uv run python -m examples.transports.local_offline
 
 Install: pip install "yapwrap[sherpa,kyutai,silero,local]"
-Download a streaming Zipformer model from the sherpa-onnx releases, extract it,
-and set SHERPA_MODEL_DIR to its folder. Override file names with SHERPA_ENCODER,
-SHERPA_DECODER and SHERPA_JOINER if yours differ (e.g. non-int8 files).
+Download the NVIDIA Nemotron streaming model (cased, punctuated English, ~440 MB)
+and point SHERPA_MODEL_DIR at the extracted folder (PowerShell):
+
+    curl.exe -L -O https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2
+    tar -xjf sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2
+    $env:SHERPA_MODEL_DIR = "$PWD\\sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25"
+
+The 80/160/560/1120ms variants trade latency for accuracy (160ms is a good
+start; 560ms is more accurate; the docs demo 560ms). The multilingual
+"nemotron-3.5-asr-streaming-0.6b-*" builds (2026-06-11) load the same way
+(language is auto-detected). Docs:
+https://k2-fsa.github.io/sherpa/onnx/nemo/nemotron-streaming.html
+Override file names with SHERPA_ENCODER, SHERPA_DECODER and SHERPA_JOINER if
+yours differ.
 Swap EchoAgent for any agent to get a real assistant.
 """
 
