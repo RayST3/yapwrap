@@ -1,4 +1,4 @@
-"""YapWrap: Framework-agnostic, ultra-low-latency streaming voice pipeline for AI agents."""
+"""YapWrap 🗣️🌯: Framework-agnostic, ultra-low-latency streaming voice pipeline for AI agents."""
 
 from yapwrap.core.base import BaseAgent, BaseSTT, BaseTTS, BaseVAD, BaseTransport
 from yapwrap.core.yapwrap import YapWrap
@@ -39,5 +39,5 @@ __all__ = [
     "ConversationTurn",
 ]
 
-__version__ = "0.0.1a4"
+__version__ = "0.0.1a5"
 

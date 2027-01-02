@@ -1,8 +1,7 @@
-"""Browser voice example powered by an Agno agent.
+"""Browser voice example powered by DemoAgent (no agent framework required).
 
-Install: uv sync --group examples --extra web --extra silero --extra deepgram --extra cartesia
+Install: uv sync --extra web --extra silero --extra deepgram --extra cartesia
 Set GOOGLE_API_KEY (or GEMINI_API_KEY), DEEPGRAM_API_KEY, and CARTESIA_API_KEY.
-GEMINI_MODEL optionally overrides the Agno agent's Gemini model.
 Run: uv run python -m examples.transports.fastapi_websocket
 Or:  uv run uvicorn examples.transports.fastapi_websocket:app --reload
 """
@@ -16,12 +15,13 @@ from fastapi.responses import HTMLResponse
 from starlette.websockets import WebSocketState
 
 from yapwrap import YapWrap
-from yapwrap.agents import AgnoAgent
+from yapwrap.agents import CallableAgent
+from yapwrap.demo import DemoAgent
 from yapwrap.stt import DeepgramSTT
 from yapwrap.tts import CartesiaTTS
 from yapwrap.vad import SileroVAD
 
-app = FastAPI(title="YapWrap Voice Server")
+app = FastAPI(title="YapWrap 🗣️🌯 Voice Server")
 logger = logging.getLogger("yapwrap.example")
 
 
@@ -36,22 +36,18 @@ async def voice_endpoint(websocket: WebSocket):
         await websocket.close(code=1011)
         return
     try:
-        from agno.agent import Agent
-        from agno.models.google import Gemini
-
-        agent = Agent(
-            model=Gemini(
-                id=os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest"),
-                api_key=os.getenv("GOOGLE_API_KEY") or os.environ["GEMINI_API_KEY"],
-            ),
+        agent = DemoAgent(
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            api_key=os.getenv("GOOGLE_API_KEY") or os.environ["GEMINI_API_KEY"],
+            model=os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest"),
             instructions="You are a friendly voice assistant. Give natural spoken answers in at most two sentences. Avoid markdown.",
-            markdown=False,
         )
         yapper = YapWrap(
-            agent=AgnoAgent(agent),
+            agent=CallableAgent(agent.respond),
             stt=DeepgramSTT(api_key=os.environ["DEEPGRAM_API_KEY"]),
             tts=CartesiaTTS(api_key=os.environ["CARTESIA_API_KEY"]),
             vad=SileroVAD(),
+            continue_on_error=True,
         )
         await yapper.server_ws(ws=websocket)
         if websocket.client_state == WebSocketState.CONNECTED:

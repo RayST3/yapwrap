@@ -472,3 +472,114 @@ async def test_failed_tts_startup_resets_session_for_retry():
             await session.run()
         assert not session._is_running
         assert not session._tasks
+
+
+@pytest.mark.asyncio
+async def test_tool_and_thought_events_are_forwarded():
+    class ToolAgent(MockAgent):
+        async def respond(self, text):
+            yield AgentEvent(type="thought", content="thinking")
+            yield AgentEvent.tool_start("lookup", {"q": "time"})
+            yield AgentEvent.tool_end("lookup", "12:00")
+            yield AgentEvent.text("It is noon.")
+
+    session, transport, task = await start(["start", "stop"], agent=ToolAgent())
+    try:
+        transport.feed(1, 2)
+        await asyncio.wait_for(transport.output.wait(), 1)
+        await asyncio.wait_for(session._active_reply_task, 1)
+        types = [e.type for e in transport.events]
+        assert "thought" in types
+        assert "tool_start" in types
+        assert "tool_end" in types
+        start_ev = next(e for e in transport.events if e.type == "tool_start")
+        assert start_ev.data == {"turn_id": 1, "name": "lookup", "args": {"q": "time"}}
+    finally:
+        session.stop()
+        await asyncio.wait_for(task, 1)
+
+
+@pytest.mark.asyncio
+async def test_continue_on_error_keeps_session_alive():
+    calls = 0
+
+    class FlakyAgent(MockAgent):
+        async def respond(self, text):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("transient blip")
+            yield AgentEvent.text("Recovered.")
+
+    transport = LiveTransport()
+    session = YapSesh(
+        transport=transport,
+        vad=MockVAD(["start", "stop", "start", "stop"]),
+        stt=MockSTT("hello"),
+        agent=FlakyAgent(),
+        tts=MockTTS(),
+        continue_on_error=True,
+    )
+    task = asyncio.create_task(session.run())
+    await asyncio.wait_for(transport.opened.wait(), 1)
+    try:
+        transport.feed(1, 2)
+        await asyncio.sleep(0.05)
+        assert not task.done()
+        err = next(e for e in transport.events if e.type == "error")
+        assert err.data["stage"] == "reply"
+        assert "transient blip" in err.data["message"]
+        transport.feed(3, 4)
+        await asyncio.wait_for(transport.output.wait(), 1)
+        assert calls == 2
+    finally:
+        session.stop()
+        await asyncio.wait_for(task, 1)
+
+
+@pytest.mark.asyncio
+async def test_speech_gap_timeout_commits_utterance():
+    transport = LiveTransport()
+    session = YapSesh(
+        transport=transport,
+        vad=MockVAD(["start"]),
+        stt=MockSTT("after gap"),
+        agent=MockAgent("Done."),
+        tts=MockTTS(),
+        speech_gap_timeout=0.05,
+    )
+    task = asyncio.create_task(session.run())
+    await asyncio.wait_for(transport.opened.wait(), 1)
+    try:
+        transport.feed(1)
+        await asyncio.wait_for(transport.output.wait(), 1)
+        assert session.agent.received_prompts == ["after gap"]
+        assert any(e.type == "speech_stopped" for e in transport.events)
+    finally:
+        session.stop()
+        await asyncio.wait_for(task, 1)
+
+
+@pytest.mark.asyncio
+async def test_interrupt_stops_active_reply():
+    closed = asyncio.Event()
+
+    class SlowTTS(MockTTS):
+        async def synthesize(self, text):
+            try:
+                yield b"\x01\x00" * 320
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    session, transport, task = await start(["start", "stop"], tts=SlowTTS())
+    try:
+        transport.feed(1, 2)
+        await asyncio.wait_for(transport.output.wait(), 1)
+        await session.interrupt()
+        await asyncio.wait_for(closed.wait(), 1)
+        assert any(e.type == "interrupted" for e in transport.events)
+    finally:
+        session.stop()
+        await asyncio.wait_for(task, 1)
+

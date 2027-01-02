@@ -55,6 +55,19 @@ class LocalTransport(BaseTransport):
             label = {"interrupted": " [interrupted]", "error": " [error]"}.get(data.get("status"), "")
             print(label, flush=True)
             self._agent_turn = None
+        elif event.type == "tool_start":
+            if self._agent_turn is not None:
+                print(flush=True)
+                self._agent_turn = None
+            print(f"[tool] {data.get('name', 'tool')}({data.get('args') or {}})", flush=True)
+        elif event.type == "error":
+            if self._agent_turn is not None:
+                print(flush=True)
+                self._agent_turn = None
+            stage = data.get("stage", "turn")
+            err_type = data.get("error_type", "Error")
+            msg = data.get("message", "")
+            print(f"[error:{stage}] {err_type}: {msg}", flush=True)
 
     async def audio_in(self) -> AsyncIterator[bytes]:
         """Open devices and stream microphone frames until stopped."""

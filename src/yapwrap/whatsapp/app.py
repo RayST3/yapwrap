@@ -84,7 +84,7 @@ def whatsapp_app(
                 task.cancel()
             await asyncio.gather(*running, return_exceptions=True)
 
-    app = FastAPI(title="YapWrap WhatsApp Voice", lifespan=lifespan)
+    app = FastAPI(title="YapWrap 🗣️🌯 WhatsApp Voice", lifespan=lifespan)
 
     async def run_call(call: dict[str, Any]) -> None:
         api: WhatsAppCallsAPI = state["api"]

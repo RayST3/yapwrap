@@ -31,9 +31,13 @@ class YapSesh:
         sample_rate: int = DEFAULT_SAMPLE_RATE,
         frame_bytes: Optional[int] = None,
         preroll_frames: int = 8,
+        continue_on_error: bool = False,
+        speech_gap_timeout: Optional[float] = 0.85,
     ) -> None:
         if sample_rate <= 0 or preroll_frames < 0:
             raise ValueError("sample_rate must be positive and preroll_frames nonnegative")
+        if speech_gap_timeout is not None and speech_gap_timeout <= 0:
+            raise ValueError("speech_gap_timeout must be positive or None")
         self.transport = transport
         self.vad = vad
         self.stt = stt
@@ -43,6 +47,8 @@ class YapSesh:
         self.sample_rate = sample_rate
         self.frame_bytes = frame_bytes if frame_bytes is not None else int(sample_rate * 0.02) * 2
         self.preroll_frames = preroll_frames
+        self.continue_on_error = continue_on_error
+        self.speech_gap_timeout = speech_gap_timeout
         for name, component in (("transport", transport), ("vad", vad), ("stt", stt), ("tts", tts)):
             rate = getattr(component, "sample_rate", sample_rate)
             if rate != sample_rate:
@@ -66,7 +72,7 @@ class YapSesh:
         self._stop_event = asyncio.Event()
         self._failure: Optional[asyncio.Future] = None
 
-    def _spawn(self, coroutine, turn_id: int) -> asyncio.Task:
+    def _spawn(self, coroutine, turn_id: int, stage: str = "turn") -> asyncio.Task:
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
 
@@ -75,8 +81,21 @@ class YapSesh:
             self._cancelling.discard(done)
             if not done.cancelled():
                 error = done.exception()
-                if error is not None and self._is_current(turn_id) and self._failure is not None and not self._failure.done():
-                    self._failure.set_result(error)
+                if error is not None and self._is_current(turn_id):
+                    if self.continue_on_error:
+                        err_task = asyncio.create_task(
+                            self._emit(
+                                "error",
+                                turn_id=turn_id,
+                                stage=stage,
+                                error_type=type(error).__name__,
+                                message=str(error),
+                            )
+                        )
+                        self._tasks.add(err_task)
+                        err_task.add_done_callback(self._tasks.discard)
+                    elif self._failure is not None and not self._failure.done():
+                        self._failure.set_result(error)
 
         task.add_done_callback(finished)
         return task
@@ -127,13 +146,32 @@ class YapSesh:
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _receive_audio(self) -> None:
-        stream = self.transport.audio_in()
+        stream = self.transport.audio_in().__aiter__()
+        pending: Optional[asyncio.Future] = None
         try:
-            async for chunk in stream:
+            while True:
+                if pending is None:
+                    pending = asyncio.ensure_future(stream.__anext__())
+                timeout = self.speech_gap_timeout if self._is_speaking else None
+                done, _ = await asyncio.wait({pending}, timeout=timeout)
+                if not done:
+                    # Browser DTX / silence suppression can pause incoming frames
+                    # mid-utterance. Finalize instead of stalling forever.
+                    await self.commit(reset_vad=True)
+                    continue
+                try:
+                    chunk = pending.result()
+                except StopAsyncIteration:
+                    break
+                finally:
+                    pending = None
                 for frame in self._reslicer.process(chunk):
                     await self._process_frame(frame)
                 await asyncio.sleep(0)
         finally:
+            if pending is not None and not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
             close = getattr(stream, "aclose", None)
             if close is not None:
                 await close()
@@ -157,16 +195,37 @@ class YapSesh:
             self._preroll.clear()
             queue.put_nowait(frame)
             self._stt_queue = queue
-            self._transcription_task = self._spawn(self._run_transcription(queue, self._turn_id), self._turn_id)
+            self._transcription_task = self._spawn(
+                self._run_transcription(queue, self._turn_id), self._turn_id, stage="stt"
+            )
         elif self._is_speaking:
             self._stt_queue.put_nowait(frame)
             if event == "stop":
-                self._is_speaking = False
-                self._stt_queue.put_nowait(None)
-                self._stt_queue = None
-                await self._emit("speech_stopped", turn_id=self._turn_id)
+                await self.commit()
         else:
             self._preroll.append(frame)
+
+    async def commit(self, *, reset_vad: bool = False) -> None:
+        """Finalize the current utterance immediately (manual 'send now' or DTX gap)."""
+        if self._is_speaking and self._stt_queue is not None:
+            self._is_speaking = False
+            self._stt_queue.put_nowait(None)
+            self._stt_queue = None
+            if reset_vad:
+                self.vad.reset()
+            await self._emit("speech_stopped", turn_id=self._turn_id)
+
+    async def interrupt(self) -> None:
+        """Cancel the active reply and clear queued playback."""
+        self._turn_id += 1
+        self._is_speaking = False
+        if self._stt_queue is not None:
+            self._stt_queue.put_nowait(None)
+            self._stt_queue = None
+        self.vad.reset()
+        self._request_cancel(self._active_reply_task, self._transcription_task)
+        await self.transport.stop_playback()
+        await self._emit("interrupted", turn_id=self._turn_id)
 
     @staticmethod
     async def _cancel(*tasks: Optional[asyncio.Task]) -> None:
@@ -214,7 +273,9 @@ class YapSesh:
         if self._is_current(turn_id) and not self._is_speaking:
             await self._emit("transcript", turn_id=turn_id, text=text, is_final=True)
             if text and self._is_current(turn_id):
-                self._active_reply_task = self._spawn(self._run_agent_reply(text, turn_id), turn_id)
+                self._active_reply_task = self._spawn(
+                    self._run_agent_reply(text, turn_id), turn_id, stage="reply"
+                )
 
     async def _run_agent_reply(self, user_prompt: str, turn_id: int) -> None:
         tokens: asyncio.Queue = asyncio.Queue(maxsize=128)
@@ -236,6 +297,12 @@ class YapSesh:
                             response += event.content
                             await self._emit("agent_delta", turn_id=turn_id, text=event.content)
                             await tokens.put(event.content)
+                        elif event.type == "tool_start":
+                            await self._emit("tool_start", turn_id=turn_id, name=event.name, args=event.args)
+                        elif event.type == "tool_end":
+                            await self._emit("tool_end", turn_id=turn_id, name=event.name, result=event.result)
+                        elif event.type == "thought" and event.content:
+                            await self._emit("thought", turn_id=turn_id, text=event.content)
                     await tokens.put(None)
                 finally:
                     close = getattr(stream, "aclose", None)
@@ -275,6 +342,9 @@ class YapSesh:
                     task.result()
             completed = True
             status = "completed"
+            mark_finished = getattr(self.transport, "mark_turn_finished", None)
+            if mark_finished is not None:
+                mark_finished()
         except asyncio.CancelledError:
             status = "interrupted"
             raise

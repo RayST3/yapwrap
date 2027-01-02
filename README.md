@@ -1,4 +1,4 @@
-# Introducing YapWrap
+# Introducing YapWrap 🗣️🌯
 
 **Make your agents yap.**
 
@@ -51,7 +51,7 @@ session configuration.
 
 **[Try it locally](#get-talking) · [Try it in your browser](#choose-where-your-agent-yaps) · [Find your framework](#bring-your-framework) · [Build an adapter](#make-it-your-own)**
 
-## Why YapWrap?
+## Why YapWrap 🗣️🌯?
 
 Adding voice to an existing agent brings a new set of concerns: microphone
 input, speech recognition, turn detection, audio playback, interruptions, and
@@ -84,11 +84,12 @@ Python 3.10+ is required by YapWrap; individual framework SDKs can require a new
 version. From the repository root, install the example dependencies:
 
 ```sh
-uv sync --group examples --extra local --extra web --extra silero --extra deepgram --extra cartesia
+uv sync --extra local --extra web --extra silero --extra deepgram --extra cartesia
 ```
 
-Set your provider keys. The demos use Agno with Gemini, Deepgram for recognition,
-Cartesia for speech, and Silero for voice activity detection.
+Set your provider keys. The transport demos use a tiny built-in OpenAI-compatible
+`httpx` client (`yapwrap.demo.DemoAgent` via `CallableAgent` — no agent framework required),
+Deepgram for recognition, Cartesia for speech, and Silero for voice activity detection.
 
 ```sh
 export GOOGLE_API_KEY="your-google-key"
@@ -117,8 +118,9 @@ Wait for `Session online`, then speak. The terminal prints your recognized
 words and streams the agent's reply. Press Ctrl+C to stop.
 
 `GEMINI_API_KEY` is also accepted. Set `GEMINI_MODEL` to change the example model;
-the default is `gemini-flash-lite-latest`. These are example defaults—you choose
-the model and providers in your own application.
+the default is `gemini-flash-lite-latest`. Pass any OpenAI-compatible `base_url`,
+`api_key`, and `model` to `DemoAgent` (such as local Ollama).
+These are example defaults—you choose the model and providers in your own application.
 
 For an application using this checkout, install only the integrations you need:
 
@@ -126,9 +128,11 @@ For an application using this checkout, install only the integrations you need:
 python -m pip install -e ".[local,silero,deepgram,cartesia]"
 ```
 
-Install your agent's framework and model SDK separately. This command installs
-YapWrap's voice dependencies; the `examples` group above also installs Agno and
-Google's model SDK. See the [example guide](examples/README.md) for other setups.
+Install your agent's framework and model SDK separately. The repository separates
+minimal references from full projects:
+
+- **`examples/`** — one minimal reference per framework adapter (`examples/frameworks/`) and transport (`examples/transports/`). See the [example guide](examples/README.md).
+- **`cookbook/`** — complete runnable mini-projects, including the zero-key offline [Telegram TinyASR assistant](cookbook/tinyasr_offline/). See the [cookbook](cookbook/README.md).
 
 ## Choose where your agent yaps
 
@@ -190,7 +194,7 @@ YapWrap does not automatically migrate or populate agent memory. Its
 `yapper.memory` records generated conversation turns and interruptions.
 Your application decides which framework session each voice conversation uses.
 
-## Where YapWrap fits
+## Where YapWrap 🗣️🌯 fits
 
 Pipecat and LiveKit can also connect existing agent logic.
 [Pipecat includes a LangChain processor](https://github.com/pipecat-ai/pipecat/blob/main/src/pipecat/processors/frameworks/langchain.py),

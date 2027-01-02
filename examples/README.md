@@ -1,8 +1,9 @@
-# Voice examples
+# 🗣️🌯 YapWrap Voice examples
 
-Run commands from the repository root. Framework examples live in
-`examples/frameworks`; transport examples live in `examples/transports`.
-The old numbered files have been replaced by these modules.
+Run commands from the repository root. Minimal docs references live in
+`examples/frameworks` and `examples/transports`. Full runnable mini-projects
+(such as the offline [Telegram TinyASR assistant](../cookbook/tinyasr_offline/))
+live in [`cookbook/`](../cookbook/README.md).
 
 Each example contains its own agent configuration, speech providers, VAD, and
 an explicit `yapper = YapWrap(...)` object. Server examples construct it inside
@@ -18,22 +19,23 @@ To write a new integration, start with
 
 ## Transport examples
 
-All four entry points use a fresh **Agno agent with Gemini Flash Lite** for each
-call, plus Silero VAD, Deepgram STT, and Cartesia TTS. The package itself keeps
-these integrations optional.
+All transport entry points use the built-in `httpx`-based `DemoAgent`
+(`yapwrap.demo.DemoAgent`, passed via `CallableAgent(agent.respond)` — no agent framework dependency), plus Silero VAD,
+Deepgram STT, and Cartesia TTS. The package itself keeps these integrations optional.
 
 PowerShell setup:
 
 ```powershell
-uv sync --group examples --extra local --extra web --extra silero --extra deepgram --extra cartesia
+uv sync --extra local --extra web --extra silero --extra deepgram --extra cartesia
 $env:GOOGLE_API_KEY = "your-google-key"
 $env:DEEPGRAM_API_KEY = "your-deepgram-key"
 $env:CARTESIA_API_KEY = "your-cartesia-key"
 ```
 
 `GEMINI_API_KEY` also works. `GEMINI_MODEL` defaults to
-`gemini-flash-lite-latest`. These examples use paid/API services according to
-your provider account; they do not promise a free tier.
+`gemini-flash-lite-latest`. Pass any OpenAI-compatible `base_url`, `api_key`,
+and `model` directly to `DemoAgent` in your own code. These examples use
+paid/API services according to your provider account; they do not promise a free tier.
 
 | Transport | Run | Client |
 | --- | --- | --- |
@@ -80,7 +82,7 @@ available to your account, and the Claude example defaults to `CLAUDE_MODEL=sonn
 
 | Example module (under `examples.frameworks`) | Additional packages | Model credentials |
 | --- | --- | --- |
-| [agno_agent](frameworks/agno_agent.py) | `agno`, `google-genai` (included in the examples group) | Google/Gemini |
+| [agno_agent](frameworks/agno_agent.py) | `agno`, `google-genai` | Google/Gemini |
 | [langgraph_agent](frameworks/langgraph_agent.py) | `langchain>=1`, `langchain-google-genai` | Google/Gemini |
 | [pydantic_ai_agent](frameworks/pydantic_ai_agent.py) | `pydantic-ai-slim[google]` | Google/Gemini |
 | [openai_agents_sdk](frameworks/openai_agents_sdk.py) | `openai-agents` | `OPENAI_API_KEY`, `OPENAI_MODEL` |

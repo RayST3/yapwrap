@@ -1,4 +1,4 @@
-"""Browser WebRTC with Agno + Gemini Flash Lite and WebSocket signaling.
+"""Browser WebRTC with DemoAgent and WebSocket signaling.
 Run: uv run python -m examples.transports.webrtc
 Open http://localhost:8000. Install and key setup: examples/README.md.
 """
@@ -13,13 +13,14 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
 from yapwrap import YapWrap
-from yapwrap.agents import AgnoAgent
+from yapwrap.agents import CallableAgent
+from yapwrap.demo import DemoAgent
 from yapwrap.stt import DeepgramSTT
 from yapwrap.tts import CartesiaTTS
 from yapwrap.vad import SileroVAD
 from yapwrap.transports import WebRTCTransport
 
-app = FastAPI(title="YapWrap WebRTC Voice")
+app = FastAPI(title="YapWrap 🗣️🌯 WebRTC Voice")
 logger = logging.getLogger("yapwrap.example.webrtc")
 
 
@@ -66,22 +67,18 @@ async def offer(websocket: WebSocket):
         pc.addTrack(transport.create_output_track())
         await pc.setLocalDescription(await pc.createAnswer())
         await websocket.send_json({"type": "answer", "sdp": pc.localDescription.sdp})
-        from agno.agent import Agent
-        from agno.models.google import Gemini
-
-        agent = Agent(
-            model=Gemini(
-                id=os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest"),
-                api_key=os.getenv("GOOGLE_API_KEY") or os.environ["GEMINI_API_KEY"],
-            ),
+        agent = DemoAgent(
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            api_key=os.getenv("GOOGLE_API_KEY") or os.environ["GEMINI_API_KEY"],
+            model=os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest"),
             instructions="You are a friendly voice assistant. Give natural spoken answers in at most two sentences. Avoid markdown.",
-            markdown=False,
         )
         yapper = YapWrap(
-            agent=AgnoAgent(agent),
+            agent=CallableAgent(agent.respond),
             stt=DeepgramSTT(api_key=os.environ["DEEPGRAM_API_KEY"]),
             tts=CartesiaTTS(api_key=os.environ["CARTESIA_API_KEY"]),
             vad=SileroVAD(),
+            continue_on_error=True,
         )
         voice = asyncio.create_task(yapper.run(transport))
         tasks = [voice, asyncio.create_task(websocket.receive()), asyncio.create_task(ended.wait())]

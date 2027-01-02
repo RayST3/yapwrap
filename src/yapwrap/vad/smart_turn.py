@@ -1,4 +1,4 @@
-"""Smart Turn: Hybrid acoustic and conversational turn detector."""
+"""Energy-based turn detector with onset debounce and trailing-silence endpointing."""
 
 from typing import Optional
 
@@ -7,19 +7,18 @@ from yapwrap.core.audio import calculate_rms
 
 
 class SmartTurnVAD(BaseVAD):
-    """Smart Turn detection combining acoustic voice activity with turn-completion heuristics.
+    """RMS energy voice activity detector with onset debounce and trailing silence.
 
-    Designed to avoid cutting users off during brief mid-sentence pauses ("umm", "well...").
+    Note: despite the historical class name, this detector uses energy thresholds
+    rather than a neural turn-completion model. Use SileroVAD for neural detection.
     """
 
     def __init__(
         self,
         threshold: float = 650.0,
-        pause_timeout_ms: int = 400,
         trailing_silence_ms: int = 800,
     ) -> None:
         self.threshold = threshold
-        self.pause_timeout_frames = int(pause_timeout_ms / 20)
         self.trailing_silence_frames = int(trailing_silence_ms / 20)
 
         self._consecutive_silence = 0

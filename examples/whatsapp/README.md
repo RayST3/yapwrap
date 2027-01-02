@@ -1,4 +1,4 @@
-# WhatsApp voice calls
+# 🗣️🌯 WhatsApp voice calls
 
 Let people call your WhatsApp Business number and talk to a YapWrap agent
 (Agno + Gemini Flash Lite, Deepgram STT, Cartesia TTS, Silero VAD).

@@ -6,12 +6,40 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Optional
 
 
+_ABBREVIATION_RE = re.compile(r"(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e)\.$", re.IGNORECASE)
+_ACRONYM_RE = re.compile(r"(?:^|[\s.])[A-Z]\.$")
+_MD_LINK_RE = re.compile(r"!?\[([^\]]+)\]\([^)]+\)")
+_MD_PREFIX_RE = re.compile(r"(?m)^\s*(?:#{1,6}|>|[-+*])\s+")
+_MD_INLINE_RE = re.compile(r"\*\*|__|`+|~~|(?<!\w)[*_]|[*_](?!\w)")
+_MULTI_SPACE_RE = re.compile(r"\s+")
+# CJK/Indic punctuation and newlines/semicolons end a phrase immediately.
+# ASCII .!? wait for whitespace or a new capitalized sentence so decimals
+# ("3.14"), URLs ("example.com"), and streaming boundaries ("3." + "14") hold.
+_BOUNDARY_RE = re.compile(r"[。！？।;\n]|[.!?][\"”'\])]?(?=\s|[A-Z])")
+
+
+def strip_markdown(text: str) -> str:
+    """Remove common markdown syntax so TTS speaks plain text."""
+    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _MD_PREFIX_RE.sub("", text)
+    text = _MD_INLINE_RE.sub("", text)
+    return _MULTI_SPACE_RE.sub(" ", text).strip()
+
+
 def find_phrase_boundary(text: str, max_chars: int = 150, timed_out: bool = False) -> int:
     """Find the character index to split text at a natural spoken boundary."""
-    # Match sentence endings including multilingual punctuation
-    match = re.search(r"[.!?。！？।;\n](?:\s|$)", text)
-    if match and match.end() <= max_chars:
-        return match.end()
+    for match in _BOUNDARY_RE.finditer(text, 0, min(len(text), max_chars + 1)):
+        end = match.end()
+        if end > max_chars:
+            break
+        if match.group(0).startswith("."):
+            prefix = text[:end]
+            if _ABBREVIATION_RE.search(prefix) or _ACRONYM_RE.search(prefix):
+                continue
+        # Include trailing horizontal whitespace when splitting on ASCII punctuation.
+        while end < len(text) and text[end] == " ":
+            end += 1
+        return end
 
     # If too long, split at the last space before max_chars
     if len(text) >= max_chars:
@@ -30,6 +58,8 @@ async def stream_phrases(
     text_stream: AsyncIterator[str],
     max_chars: int = 150,
     max_delay_ms: float = 120.0,
+    *,
+    clean_markdown: bool = True,
 ) -> AsyncGenerator[str, None]:
     """Yield complete phrases from an asynchronous token stream."""
     if max_chars <= 0 or max_delay_ms <= 0:
@@ -41,6 +71,9 @@ async def stream_phrases(
     exhausted = False
     loop = asyncio.get_running_loop()
     max_delay = max_delay_ms / 1000.0
+
+    def _prepare(raw: str) -> str:
+        return strip_markdown(raw) if clean_markdown else raw.strip()
 
     try:
         while not exhausted or buffer:
@@ -54,7 +87,7 @@ async def stream_phrases(
             cut = find_phrase_boundary(buffer, max_chars=max_chars)
             if cut or (exhausted and buffer.strip()):
                 cut = cut or len(buffer)
-                phrase = buffer[:cut].strip()
+                phrase = _prepare(buffer[:cut])
                 buffer = buffer[cut:]
                 deadline = loop.time() + max_delay if buffer else None
                 if phrase:
@@ -71,7 +104,7 @@ async def stream_phrases(
                 # Timeout waiting for tokens; try to flush partial phrase
                 cut = find_phrase_boundary(buffer, max_chars=max_chars, timed_out=True)
                 if cut:
-                    phrase = buffer[:cut].strip()
+                    phrase = _prepare(buffer[:cut])
                     buffer = buffer[cut:]
                     deadline = loop.time() + max_delay if buffer else None
                     if phrase:

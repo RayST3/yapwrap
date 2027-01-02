@@ -1,1 +1,1 @@
-"""Transport examples, all using Agno with Gemini Flash Lite by default."""
+"""Transport examples using yapwrap.demo.DemoAgent via CallableAgent (no agent framework required)."""

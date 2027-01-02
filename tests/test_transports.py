@@ -63,7 +63,7 @@ async def test_websocket_transport():
 async def test_webrtc_transport_queue():
     pytest.importorskip("aiortc")
     from fractions import Fraction
-    transport = WebRTCTransport()
+    transport = WebRTCTransport(prebuffer_frames=0)
     output = transport.create_output_track()
     await transport.send_audio(b"\x00\x01" * 160)
     await transport.send_audio(b"\x00\x02" * 160)

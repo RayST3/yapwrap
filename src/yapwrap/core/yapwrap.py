@@ -24,6 +24,8 @@ class YapWrap:
         vad: BaseVAD,
         sample_rate: int = DEFAULT_SAMPLE_RATE,
         memory: Optional[InMemoryHistory] = None,
+        continue_on_error: bool = False,
+        speech_gap_timeout: Optional[float] = 0.85,
     ) -> None:
         self.agent = agent
         self.tts = tts
@@ -31,6 +33,8 @@ class YapWrap:
         self.vad = vad
         self.sample_rate = sample_rate
         self.memory = memory if memory is not None else InMemoryHistory()
+        self.continue_on_error = continue_on_error
+        self.speech_gap_timeout = speech_gap_timeout
         self._running = False
 
     async def run(self, transport: BaseTransport) -> None:
@@ -47,6 +51,8 @@ class YapWrap:
                 tts=self.tts,
                 memory=self.memory,
                 sample_rate=self.sample_rate,
+                continue_on_error=self.continue_on_error,
+                speech_gap_timeout=self.speech_gap_timeout,
             )
             await session.run()
         finally:

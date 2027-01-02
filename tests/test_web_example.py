@@ -32,6 +32,7 @@ def test_browser_page_and_missing_credentials(monkeypatch):
     monkeypatch.delenv("CARTESIA_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with TestClient(example.app) as client:
         response = client.get("/")
         assert response.status_code == 200
@@ -45,8 +46,6 @@ def test_browser_page_and_missing_credentials(monkeypatch):
 
 def test_browser_silence_and_reconnect_with_real_silero(monkeypatch):
     pytest.importorskip("silero_vad")
-    pytest.importorskip("agno")
-    pytest.importorskip("google.genai")
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-no-network")
     monkeypatch.setenv("CARTESIA_API_KEY", "test-no-network")
     monkeypatch.setenv("GOOGLE_API_KEY", "test-no-network")
@@ -86,7 +85,7 @@ def test_browser_silence_and_reconnect_with_real_silero(monkeypatch):
                 assert ws.receive() == {"type": "websocket.close", "code": 1000, "reason": ""}
     assert wrappers[0].vad is not wrappers[1].vad
     assert wrappers[0].memory is not wrappers[1].memory
-    assert wrappers[0].agent.agent is not wrappers[1].agent.agent
+    assert wrappers[0].agent is not wrappers[1].agent
     assert len(sockets) == 4
     assert sum(url.startswith("wss://api.deepgram.com/") for url in connection_urls) == 2
     assert sum(url.startswith("wss://api.cartesia.ai/") for url in connection_urls) == 2
@@ -99,9 +98,7 @@ def test_browser_receives_conversation_text_and_audio(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-no-network")
     monkeypatch.setenv("CARTESIA_API_KEY", "test-no-network")
     monkeypatch.setenv("GOOGLE_API_KEY", "test-no-network")
-    monkeypatch.setitem(sys.modules, "agno.agent", SimpleNamespace(Agent=SimpleNamespace))
-    monkeypatch.setitem(sys.modules, "agno.models.google", SimpleNamespace(Gemini=SimpleNamespace))
-    monkeypatch.setattr(example, "AgnoAgent", lambda agent: MockAgent("Hello there."))
+    monkeypatch.setattr(example, "CallableAgent", lambda fn: MockAgent("Hello there."))
     monkeypatch.setattr(example, "DeepgramSTT", lambda **kwargs: MockSTT("hello"))
     monkeypatch.setattr(example, "CartesiaTTS", lambda **kwargs: MockTTS())
     monkeypatch.setattr(example, "SileroVAD", lambda: MockVAD(["start", "stop"]))

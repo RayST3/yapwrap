@@ -76,3 +76,30 @@ async def test_whitespace_during_tool_pause_waits_without_busy_polling(monkeypat
     # The regression did thousands of boundary checks during this pause.
     assert checks < 20
 
+
+def test_strip_markdown():
+    from yapwrap.core.phrases import strip_markdown
+
+    raw = "# Heading\n- **Bold** and _italic_ with `code` and a [link](https://example.com)."
+    assert strip_markdown(raw) == "Heading Bold and italic with code and a link."
+
+
+def test_boundary_avoids_decimals_and_abbreviations():
+    # Trailing dot without whitespace must not split decimals across tokens.
+    assert find_phrase_boundary("Pi is 3.") == 0
+    assert find_phrase_boundary("Dr. Smith is here. Next sentence.") == len("Dr. Smith is here. ")
+    assert find_phrase_boundary("Meet e.g. Alice. Bye.") == len("Meet e.g. Alice. ")
+    # CJK punctuation still splits immediately without trailing spaces.
+    assert find_phrase_boundary("你好世界。你好吗？") == len("你好世界。")
+
+
+@pytest.mark.asyncio
+async def test_stream_phrases_keeps_decimal_and_strips_markdown():
+    async def source():
+        yield "The **value** is 3."
+        yield "14 right now."
+
+    phrases = [phrase async for phrase in stream_phrases(source())]
+    assert phrases == ["The value is 3.14 right now."]
+
+

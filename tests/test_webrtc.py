@@ -91,3 +91,32 @@ async def test_real_peer_audio_and_transcript_channel():
     finally:
         await transport.close()
         await asyncio.gather(client.close(), server.close())
+
+
+async def test_output_prebuffer_and_turn_finish_drain():
+    transport = WebRTCTransport(prebuffer_frames=6)
+    output = transport.create_output_track()
+    # Two frames (< 6 prebuffer frames) should wait until turn finishes.
+    await transport.send_audio(b"\x01\x00" * 640)
+    frame = await output.recv()
+    assert not np.any(frame.to_ndarray())
+    transport.mark_turn_finished()
+    frame = await output.recv()
+    assert np.any(frame.to_ndarray())
+    await transport.close()
+
+
+async def test_data_channel_skips_send_when_buffered_amount_high():
+    sent = []
+
+    class FullChannel:
+        readyState = "open"
+        bufferedAmount = 100000
+
+        def send(self, data):
+            sent.append(data)
+
+    transport = WebRTCTransport(data_channel=FullChannel(), max_buffered_amount=65536)
+    await transport.send_event(SessionEvent("transcript", {"text": "hi"}))
+    assert sent == []
+

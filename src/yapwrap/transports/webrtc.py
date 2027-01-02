@@ -17,13 +17,20 @@ class WebRTCTransport(BaseTransport):
     def __init__(
         self, pc: Any = None, track: Any = None,
         sample_rate: int = DEFAULT_SAMPLE_RATE, data_channel: Any = None,
+        *, prebuffer_frames: int = 6, max_buffered_amount: int = 65536,
     ) -> None:
         self.pc = pc
         self.track = track
         self.sample_rate = sample_rate
         self.data_channel = data_channel
+        self.prebuffer_frames = max(0, prebuffer_frames)
+        self.max_buffered_amount = max_buffered_amount
+        self.underruns = 0
+        self.gap_frames = 0
         self._is_open = True
         self._buffer = bytearray()
+        self._playing = False
+        self._turn_finished = False
         self._condition = asyncio.Condition()
         self._max_buffer = sample_rate * 2  # One second of PCM16 backpressure.
         self._output_track: Any = None
@@ -68,11 +75,20 @@ class WebRTCTransport(BaseTransport):
     async def send_event(self, event: SessionEvent) -> None:
         channel = self.data_channel
         if channel is not None and channel.readyState == "open":
+            buffered = getattr(channel, "bufferedAmount", 0) or 0
+            if buffered > self.max_buffered_amount:
+                return
             channel.send(json.dumps(asdict(event)))
+
+    def mark_turn_finished(self) -> None:
+        """Allow OutputTrack to drain a tail shorter than prebuffer_frames."""
+        self._turn_finished = True
 
     async def stop_playback(self) -> None:
         async with self._condition:
             self._buffer.clear()
+            self._playing = False
+            self._turn_finished = False
             self._condition.notify_all()
 
     async def close(self) -> None:
@@ -111,16 +127,32 @@ class WebRTCTransport(BaseTransport):
                 await asyncio.sleep(max(0, self.deadline - loop.time()))
                 if self.readyState != "live" or not transport._is_open:
                     raise MediaStreamError
-                samples = transport.sample_rate // 50
+                samples = max(1, round(transport.sample_rate / 50))
                 self.deadline = max(self.deadline + samples / transport.sample_rate, loop.time())
+                frame_bytes = samples * 2
+                prebuffer_bytes = frame_bytes * transport.prebuffer_frames
                 async with transport._condition:
-                    size = min(samples * 2, len(transport._buffer) // 2 * 2)
-                    data = bytes(transport._buffer[:size])
-                    del transport._buffer[:size]
-                    transport._condition.notify_all()
+                    available = len(transport._buffer) // 2 * 2
+                    if transport._playing and available == 0 and not transport._turn_finished:
+                        transport.underruns += 1
+                        transport._playing = False
+                    if available >= prebuffer_bytes or (transport._turn_finished and available > 0):
+                        transport._playing = True
+                    if transport.underruns and not transport._playing:
+                        transport.gap_frames += 1
+                    if transport._playing and available > 0:
+                        size = min(frame_bytes, available)
+                        data = bytes(transport._buffer[:size])
+                        del transport._buffer[:size]
+                        if len(transport._buffer) == 0 and transport._turn_finished:
+                            transport._playing = False
+                            transport._turn_finished = False
+                        transport._condition.notify_all()
+                    else:
+                        data = b""
                 # Send silence between replies so RTP timing remains continuous.
                 frame = AudioFrame(format="s16", layout="mono", samples=samples)
-                frame.planes[0].update(data.ljust(samples * 2, b"\x00"))
+                frame.planes[0].update(data.ljust(frame_bytes, b"\x00"))
                 frame.sample_rate = transport.sample_rate
                 frame.time_base = Fraction(1, transport.sample_rate)
                 frame.pts = self.pts
