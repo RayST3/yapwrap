@@ -107,17 +107,29 @@ async def main() -> None:
         agent = CallableAgent(demo.respond)
         print(f"TinyASR ({MODEL_DIR.name}) | {demo.model} @ {demo.base_url} + web_search")
 
+    stt = SherpaOnnxSTT(
+        tokens=str(MODEL_DIR / "tokens.txt"),
+        encoder=find_onnx(MODEL_DIR, "encoder"),
+        decoder=find_onnx(MODEL_DIR, "decoder"),
+        joiner=find_onnx(MODEL_DIR, "joiner"),
+        streaming=False,
+        num_threads=4,
+    )
+    tts = KyutaiTTS(voice=os.getenv("KYUTAI_VOICE", "alba"))
+    vad = SileroVAD()
+
+    print("Loading STT, TTS, and VAD models...", flush=True)
+    await asyncio.gather(
+        asyncio.to_thread(stt._load),
+        asyncio.to_thread(tts._load),
+    )
+    await asyncio.to_thread(vad._ensure_loaded)
+
     yapper = YapWrap(
         agent=agent,
-        stt=SherpaOnnxSTT(
-            tokens=str(MODEL_DIR / "tokens.txt"),
-            encoder=find_onnx(MODEL_DIR, "encoder"),
-            decoder=find_onnx(MODEL_DIR, "decoder"),
-            joiner=find_onnx(MODEL_DIR, "joiner"),
-            streaming=False,
-        ),
-        tts=KyutaiTTS(voice=os.getenv("KYUTAI_VOICE", "alba")),
-        vad=SileroVAD(),
+        stt=stt,
+        tts=tts,
+        vad=vad,
         continue_on_error=True,
     )
     await yapper.startlocal()

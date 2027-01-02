@@ -132,16 +132,18 @@ Install your agent's framework and model SDK separately. The repository separate
 minimal references from full projects:
 
 - **`examples/`** — one minimal reference per framework adapter (`examples/frameworks/`) and transport (`examples/transports/`). See the [example guide](examples/README.md).
-- **`cookbook/`** — complete runnable mini-projects, including the zero-key offline [Telegram TinyASR assistant](cookbook/tinyasr_offline/). See the [cookbook](cookbook/README.md).
+- **`cookbook/`** — complete runnable mini-projects: the local [Telegram TinyASR web-search assistant](cookbook/tinyasr_offline/) and the [WhatsApp computer-use agent](cookbook/whatsapp_computer_use/). See the [cookbook](cookbook/README.md).
 
 ## Choose where your agent yaps
 
-| Experience | Example | Run from the repository root |
-| --- | --- | --- |
-| Microphone, speakers, and terminal transcript | [Local audio](examples/transports/local.py) | `uv run python -m examples.transports.local` |
-| Browser voice chat and transcript | [FastAPI WebSocket](examples/transports/fastapi_websocket.py) | `uv run python -m examples.transports.fastapi_websocket` |
-| A socket for your own client | [Standalone WebSocket](examples/transports/websocket.py) | `uv run python -m examples.transports.websocket` |
-| Browser audio over WebRTC | [WebRTC](examples/transports/webrtc.py) | `uv run --extra webrtc python -m examples.transports.webrtc` |
+| Experience | Transport / Entry Point | Example | Run from the repository root |
+| --- | --- | --- | --- |
+| Microphone, speakers, and terminal transcript | `LocalTransport` / `startlocal()` | [Local audio](examples/transports/local.py) | `uv run python -m examples.transports.local` |
+| Fully local offline microphone loop | `LocalTransport` + `SherpaOnnxSTT` + `KyutaiTTS` | [Offline local](examples/transports/local_offline.py) | `uv run --extra sherpa --extra kyutai python -m examples.transports.local_offline` |
+| Browser voice chat and transcript | `WebSocketTransport` / `server_ws()` | [FastAPI WebSocket](examples/transports/fastapi_websocket.py) | `uv run python -m examples.transports.fastapi_websocket` |
+| A socket for your own client | `WebSocketTransport` / `server_ws()` | [Standalone WebSocket](examples/transports/websocket.py) | `uv run python -m examples.transports.websocket` |
+| Browser audio over WebRTC | `WebRTCTransport` / `run(transport)` | [WebRTC](examples/transports/webrtc.py) | `uv run --extra webrtc python -m examples.transports.webrtc` |
+| WhatsApp Business voice calls | `yapwrap.whatsapp.whatsapp_app` | [WhatsApp server](examples/whatsapp/server.py) | `uv run --extra whatsapp python -m examples.whatsapp.server` |
 
 For either browser server, open <http://localhost:8000>, allow microphone access,
 and start a call. Run one at a time; both use port 8000. The standalone socket
@@ -178,6 +180,7 @@ the required SDK dependencies, object types, and session setup.
 | Microsoft Agent Framework | `MicrosoftAgentFrameworkAgent` | [Microsoft Agent Framework](examples/frameworks/microsoft_agent.py) |
 | Hugging Face smolagents | `SmolAgentsAgent` | [smolagents](examples/frameworks/smolagents_agent.py) |
 | Your own Python function or stream | `CallableAgent` | [Callable](examples/frameworks/callable_agent.py) |
+| OpenAI-compatible HTTP endpoint (no framework) | `yapwrap.demo.DemoAgent` (via `CallableAgent`) | [Local audio](examples/transports/local.py) |
 
 Adapters translate recognized text into framework calls and reply text into
 YapWrap events. They work with the interfaces shown in the examples; arbitrary
@@ -272,10 +275,12 @@ uv run python -m examples.custom_components
 ```
 
 Choose dependencies per integration: `local`, `web`, `websockets`, `webrtc`,
-`silero`, `webrtc-vad`, `deepgram`, `cartesia`, `openai`, and `elevenlabs`
-are available as extras; `audio` adds NumPy acceleration. The `all` extra
-covers the listed runtime extras except `webrtc-vad`. Framework SDKs and
-additional provider SDKs are installed separately.
+`whatsapp`, `silero`, `webrtc-vad`, `deepgram`, `cartesia`, `openai`,
+`elevenlabs`, `sherpa`, and `kyutai` are available as extras; `audio` adds
+NumPy acceleration. The `all` extra covers `audio`, `websockets`, `silero`,
+`local`, `web`, `webrtc`, `openai`, and `httpx` (it excludes `webrtc-vad`,
+`sherpa`, and `kyutai`). Framework SDKs and additional provider SDKs are
+installed separately.
 
 ### TTS streaming support
 
@@ -294,8 +299,10 @@ capabilities. The adapters use the following paths:
 | `AzureSpeechTTS` | SDK text stream with audio callbacks; PCM converted from 24 kHz | Shared synthesizer and SDK connection |
 | `GoogleGeminiTTS` | Chirp3-HD: bidirectional text/audio; other voices: complete-phrase requests | Shared Cloud TTS client |
 | `OpenAITTS` | Complete phrases into the Speech API; response bytes streamed and converted from 24 kHz | Shared HTTP client |
+| `KyutaiTTS` | Local Pocket TTS on CPU; audio streamed and resampled from ~24 kHz (no API key) | Loaded in-process; install `kyutai` extra |
 
-Rime, Inworld, Sarvam, and Hume need the `websockets` extra. Azure needs
+Rime, Inworld, Sarvam, and Hume need the `websockets` extra. `KyutaiTTS` needs
+the `kyutai` extra (`pocket-tts` + `numpy`). Azure needs
 `azure-cognitiveservices-speech>=1.37`. Google needs a current
 `google-cloud-texttospeech` SDK with `StreamingAudioConfig` for streaming voices.
 Despite its historical class name, `GoogleGeminiTTS` uses **Google Cloud TTS**.
@@ -332,7 +339,7 @@ Protocol references:
 
 ### STT streaming support
 
-All eight STT adapters use the same resource ownership and input cleanup rules.
+All nine STT adapters use the same resource ownership and input cleanup rules.
 The public session class is `YapSesh`, exported from `yapwrap` and `yapwrap.core`.
 It closes both speech providers after cancelling and awaiting active work.
 
@@ -364,6 +371,7 @@ preserve their exact spacing.
 | `OpenAIRealtimeSTT` | Transcription-only session, manual commit → completed input item | Shared socket; converts incoming audio to 24 kHz |
 | `GladiaSTT` | HTTP initialization, returned WebSocket, `stop_recording` → `post_final_transcript` | New recognition session per utterance |
 | `GoogleChirpSTT` | Streaming RPC ends after input EOF and all response segments | Shared SDK client, new RPC per utterance |
+| `SherpaOnnxSTT` | Local CPU Zipformer/transducer via `sherpa-onnx` (no API key). `streaming=True` uses `OnlineRecognizer` (e.g. Nemotron streaming); `streaming=False` uses `OfflineRecognizer` on full VAD-segmented turns (e.g. exported Telegram TinyASR) | Loaded in-process; install `sherpa` extra |
 
 All interrupted or failed recognition streams are discarded before the next
 utterance. Closed idle sockets reconnect on the next request. A live utterance
@@ -396,21 +404,44 @@ Protocol references:
 [OpenAI](https://developers.openai.com/api/docs/guides/realtime-transcription),
 [Gladia initialization](https://docs.gladia.io/api-reference/v2/live/init) and
 [stream messages](https://docs.gladia.io/api-reference/v2/live/websocket),
-[Google](https://docs.cloud.google.com/speech-to-text/docs/models/chirp-3).
+[Google](https://docs.cloud.google.com/speech-to-text/docs/models/chirp-3),
+[sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/).
+
+### VAD & turn detection support
+
+All five detectors are exported from `yapwrap.vad` and expect 16 kHz mono PCM16
+frames:
+
+| Adapter | How it works | Dependencies / Notes |
+| --- | --- | --- |
+| `SileroVAD` | Local neural VAD running Silero's ONNX model | `silero` extra (`silero-vad`, `onnxruntime`, `numpy`) |
+| `WebRTCVAD` | Google WebRTC VAD (C-based, 10/20/30 ms frames) | `webrtc-vad` extra (`webrtcvad-wheels`) |
+| `CobraVAD` | Picovoice Cobra neural VAD | Install `pvcobra` separately; requires `PICOVOICE_ACCESS_KEY` |
+| `SmartTurnVAD` | RMS energy detector with onset debounce and trailing silence | Zero extra deps (energy threshold, not a neural turn model) |
+| `EnergyVAD` | Simple RMS energy/threshold fallback | Zero extra deps |
 
 ## Working with real conversations
 
 - **Audio:** components exchange raw PCM16 mono at a matching sample rate,
   defaulting to 16 kHz. Custom transports convert their audio at the boundary.
-- **Transcripts:** local and browser clients display user and agent text.
-  Custom transports can implement `send_event()` to receive `transcript`,
-  `agent_delta`, and `agent_complete` events. The transcript records generated
-  text; it does not confirm which audio the listener heard.
-- **Interruptions:** a speech start cancels the current reply and clears queued
-  playback. Microphone capture continues while providers clean up, and output
-  from the retired turn is discarded. Each stateful component finishes cleanup
-  before reuse. Synchronous work running in a Python thread cannot be forcibly
-  stopped. Cancellation does not undo tool actions already performed.
+- **Transcripts & events:** local and browser clients display user and agent text.
+  Custom transports can implement `send_event()` to receive `speech_started`,
+  `speech_stopped`, `transcript`, `agent_delta`, `agent_complete`, `tool_start`,
+  `tool_end`, `thought`, `interrupted`, and `error` events. Pass
+  `continue_on_error=True` to keep a live call running on single-turn errors.
+  The transcript records generated text; it does not confirm which audio the
+  listener heard.
+- **Spoken text hygiene:** `stream_phrases()` strips basic markdown by default
+  (`clean_markdown=True`) and avoids splitting mid-phrase on decimals, URLs,
+  abbreviations, and acronyms while still handling CJK and Indic punctuation.
+- **Interruptions & echo:** a speech start cancels the current reply and clears
+  queued playback. Use `session.commit()` / `session.interrupt()` for manual
+  control; `speech_gap_timeout` (default `0.85s`) finalizes turns on DTX/silence
+  gaps. `LocalTransport` has no built-in acoustic echo cancellation (AEC), so
+  use headphones when testing locally on speakers. Each stateful component
+  finishes cleanup before reuse. Synchronous work running in a Python thread
+  cannot be forcibly stopped. Cancellation does not undo tool actions already
+  performed.
 - **Streaming speech:** adapters share connection and streaming engines, with
   provider-specific protocols and completion signals. Buffered text is flushed
   across tool pauses, and closed sockets reopen before a new context. See the
@@ -425,9 +456,10 @@ Protocol references:
 
 ## Development
 
-After installing the example dependencies:
+After installing development and optional dependencies:
 
 ```sh
+uv sync --extra web --group dev
 uv run pytest -q -p no:cacheprovider
 node tests/browser_client.test.cjs
 uv build
