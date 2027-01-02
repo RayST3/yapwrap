@@ -1,7 +1,7 @@
 # 🗣️🌯 WhatsApp voice calls
 
 Let people call your WhatsApp Business number and talk to a YapWrap agent
-(Agno + Gemini Flash Lite, Deepgram STT, Cartesia TTS, Silero VAD).
+(`DemoAgent` + Gemini Flash Lite via `CallableAgent`, Deepgram STT, Cartesia TTS, Silero VAD).
 
 ```python
 from yapwrap.whatsapp import whatsapp_app
@@ -25,7 +25,7 @@ simple single-call bot; extra simultaneous calls are then rejected.
 From the repository root (PowerShell):
 
 ```powershell
-uv sync --group examples --extra whatsapp --extra silero --extra deepgram --extra cartesia
+uv sync --extra whatsapp --extra silero --extra deepgram --extra cartesia
 ```
 
 ## 2. Meta setup
